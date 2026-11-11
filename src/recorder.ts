@@ -194,7 +194,7 @@ export function createStartRecording(
           return;
         }
         try {
-          const wav = allocateWav(pcmBytes);
+          const wav = pcmBytes === 0 ? new Uint8Array() : allocateWav(pcmBytes);
           let offset = WAV_HEADER_BYTES;
           for (const chunk of chunks) {
             wav.set(chunk, offset);

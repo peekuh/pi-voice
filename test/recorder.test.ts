@@ -200,11 +200,19 @@ test("stop accepts a normal exit or a SIGINT termination only after it requested
   }
 });
 
-test("stop rejects empty audio, incomplete samples, and abnormal ffmpeg exits", async () => {
+test("stop before the first audio frame completes quietly when capture shuts down normally", async () => {
+  const fixture = setup();
+  const recording = fixture.start(fixture.config, error => fixture.errors.push(error));
+  const stopped = recording.stop();
+  fixture.child.close(0);
+  assert.deepEqual(await stopped, new Uint8Array());
+  assert.deepEqual(fixture.errors, []);
+});
+
+test("stop rejects malformed samples and failed capture even when no audio arrived", async () => {
   for (const scenario of [
-    { pcm: [], code: 0, message: /No microphone audio/ },
     { pcm: [1, 2, 3], code: 0, message: /incomplete 16-bit sample/ },
-    { pcm: [1, 2], code: 1, message: /code 1: microphone unavailable/ },
+    { pcm: [], code: 1, message: /code 1: microphone unavailable/ },
   ]) {
     const fixture = setup();
     const recording = fixture.start(fixture.config, (error) => fixture.errors.push(error));

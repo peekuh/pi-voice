@@ -15,7 +15,6 @@ interface DictationSession {
   recording?: Recording;
   stream?: TranscriptionStream;
   abort: AbortController;
-  hasText: boolean;
 }
 
 export class Dictation {
@@ -46,7 +45,7 @@ export class Dictation {
     if (this.current || !this.ui.focused()) return;
     this.ui.clearPreview();
     this.meter.reset();
-    const session: DictationSession = { abort: new AbortController(), hasText: false };
+    const session: DictationSession = { abort: new AbortController() };
     this.current = session;
     const onError = (error: Error): void => {
       if (this.current !== session) return;
@@ -56,7 +55,6 @@ export class Dictation {
     try {
       session.stream = this.startStream(config, session.abort.signal, update => {
         if (this.current !== session || session.abort.signal.aborted || !this.ui.focused()) return;
-        if (update.final && update.text.trim()) session.hasText = true;
         this.ui.update(update);
       }, onError);
       if (this.current !== session) {
@@ -84,12 +82,10 @@ export class Dictation {
     if (!current || this.phase !== "recording") return;
     this.setState("transcribing");
     try {
-      await current.recording?.stop();
+      const audio = await current.recording?.stop();
       if (this.current !== current || current.abort.signal.aborted) return;
+      if (audio?.byteLength === 0) return;
       await current.stream?.finish();
-      if (this.current === current && !current.hasText && !current.abort.signal.aborted && this.ui.focused()) {
-        this.ui.error("No speech detected; the prompt was not changed.");
-      }
     } catch (error) {
       if (this.current === current && !current.abort.signal.aborted) {
         this.ui.error(error instanceof Error ? error.message : "Transcription failed.");

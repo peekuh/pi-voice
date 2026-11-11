@@ -106,6 +106,8 @@ npm run check
 3. Release to finalize the stream. Wait for the normal cursor to return before reviewing the final text.
 4. Review the text and press **Enter** yourself.
 
+Releasing without speaking is a normal no-op: the draft stays unchanged and the cursor returns to its ordinary state without a no-input notification. The same applies to a clean release before the first audio frame. Actual microphone, capture-process, and connection failures are still reported.
+
 Space taps insert immediately. Initial candidate spaces are rolled back once a steady held-key cadence is recognized; only spaces still owned by that gesture can be removed. Detection does not assume that a terminal advertising Kitty support labels repeats or sends releases. Plain repeat bursts, Pi-split sub-millisecond callbacks, and batched spaces are handled. Explicit key-up events end the hold when supplied; otherwise a 250 ms repeat gap does. A late timer after an event-loop stall defers release so queued repeats can drain.
 
 **Ctrl+Shift+R** toggles recording without a hold. **Escape** or **Ctrl+C** cancels capture and pending responses, removing only the owned interim hypothesis; finalized text remains. Focus loss, session replacement, and extension shutdown also cancel pending work. Another editing key clears the provisional preview before performing its normal action. Submitting the draft cancels pending transcription so it cannot appear in the next prompt. User edits are never replaced wholesale.
@@ -246,7 +248,7 @@ The cursor checks capture actual editor-render output and native-cursor visibili
 
 The Pi fullscreen smoke requires **zero composer-row erases and zero cursor-only animation paints during settled silence**, then verifies reactive speech updates and resize recovery. OMP uses its own component renderer; its smoke checks the resulting cursor, display width, resize behavior, and restored native cursor rather than assuming Pi's output-frame format.
 
-Verified on Linux with Pi 1.2.0 and OMP 18.8.4: 274 regression tests plus TypeScript checking, native Pi installation/migration checks, live realtime transcription and cancellation in both hosts, and controlled-volume cursor captures. CLI smoke checks use injected terminal events, not physical desktop keyboard/window-manager input; interception outside the CLI remains environment-dependent.
+Verified on Linux with Pi 1.2.0 and OMP 18.8.4: 278 regression tests plus TypeScript checking, native Pi installation/migration checks, live realtime transcription, silent release and cancellation in both hosts, and controlled-volume cursor captures. CLI smoke checks use injected terminal events, not physical desktop keyboard/window-manager input; interception outside the CLI remains environment-dependent.
 
 ### Controlled-volume reference check
 

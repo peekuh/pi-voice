@@ -257,11 +257,17 @@ with tempfile.TemporaryDirectory(prefix='pi-voice-live-') as temporary:
                 assert snapshot()['visual']['glyph'] is None and snapshot()['visual']['hardware']==snapshot()['originalHardware'], 'Escape did not restore normal cursor'
                 if provider=='deepgram':
                     print('deepgram: PASS — Escape removes the actual server interim and blocks late text',flush=True)
+                silent_start=len(terminal)
                 send(b'\x1b[32;1u'); pump(.5); hold_for(.8)
                 assert snapshot()['status'].startswith('recording'), snapshot()
                 send(b'\x1b[32;1:3u')
                 until(lambda value:value['status'].startswith('voice '),10)
                 assert snapshot()['text']=='keep', snapshot()
+                pump(.25)
+                silent_output=re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]','',terminal[silent_start:].decode(errors='replace'))
+                assert not re.search(r'no (?:speech|(?:microphone )?audio|input).{0,60}(?:detected|recorded)',silent_output,re.I|re.S), ('Silent release showed a notification',silent_output)
+                assert snapshot()['visual']['glyph'] is None and snapshot()['visual']['hardware']==snapshot()['originalHardware'], 'Silent release did not restore the normal cursor'
+                print(f'{args.host}: PASS — silent release preserves draft and restores cursor without a no-input notification',flush=True)
                 send(b'\x03'); until(lambda value:value['text']=='')
                 send(b'\x1b[200~pasted   spaces\x1b[201~')
                 until(lambda value:value['text']=='pasted   spaces')

@@ -177,3 +177,80 @@ test("microphone level follows only the current recording and resets when record
     assert.equal(controller.audioActive, false);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+for (const retractPreview of [false, true]) {
+  test(`silent completion${retractPreview ? " after a provisional hypothesis" : ""} preserves the draft and returns to idle without an error`, async () => {
+    const dir = await mkdtemp(join(tmpdir(), "voice-silence-"));
+    try {
+      const config = await loadConfig(join(dir, "missing.json"));
+      let draft = "existing draft";
+      let cursor = draft.length;
+      const transcript = new TranscriptDraft({
+        getText: () => draft,
+        getCursor: () => ({ line: 0, col: cursor }),
+        getLines: () => [draft],
+        insertText: text => {
+          draft = draft.slice(0, cursor) + text + draft.slice(cursor);
+          cursor += text.length;
+        },
+        deleteBackward: count => {
+          draft = draft.slice(0, cursor - count) + draft.slice(cursor);
+          cursor -= count;
+        },
+      });
+      const errors: string[] = [];
+      let visibleState: VoiceState = "idle";
+      const controller = new Dictation({
+        focused: () => true,
+        update: update => transcript.update(update),
+        clearPreview: () => transcript.clear(),
+        state: state => { visibleState = state; },
+        error: message => { errors.push(message); },
+      }, () => ({ stop: async () => Uint8Array.of(0, 0), cancel: () => {} }),
+      (_config, _signal, onText) => ({
+        pushAudio: () => {},
+        finish: async () => {
+          if (retractPreview) onText({ text: "unconfirmed sound", final: false });
+          onText({ text: "", final: true });
+        },
+        cancel: () => {},
+      }));
+      controller.start(config);
+      await controller.stop();
+      assert.equal(draft, "existing draft");
+      assert.equal(cursor, "existing draft".length);
+      assert.deepEqual(errors, []);
+      assert.equal(controller.state, "idle");
+      assert.equal(visibleState, "idle");
+      assert.equal(controller.audioActive, false);
+      controller.start(config);
+      assert.equal(controller.state, "recording");
+      controller.cancel();
+    } finally { await rm(dir, { recursive: true, force: true }); }
+  });
+}
+
+test("release before the first audio frame skips finalization and restores idle without an error", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "voice-empty-capture-"));
+  try {
+    const config = await loadConfig(join(dir, "missing.json"));
+    const errors: string[] = [];
+    const controller = new Dictation({
+      focused: () => true,
+      update: () => { assert.fail("An empty capture must not produce a transcript"); },
+      clearPreview: () => {},
+      state: () => {},
+      error: message => { errors.push(message); },
+    }, () => ({ stop: async () => new Uint8Array(), cancel: () => {} }),
+    () => ({
+      pushAudio: () => {},
+      finish: async () => { throw new Error("An empty capture must not be finalized"); },
+      cancel: () => {},
+    }));
+    controller.start(config);
+    await controller.stop();
+    assert.equal(controller.state, "idle");
+    assert.equal(controller.audioActive, false);
+    assert.deepEqual(errors, []);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
