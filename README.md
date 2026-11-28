@@ -64,7 +64,7 @@ npm run install:local -- --host omp
 npm run install:local -- --host both
 ```
 
-Pi uses its native Git package registration. OMP keeps its existing manual `~/.omp/agent/extensions/cloud-voice.ts` entrypoint importing this checkout's `omp.ts`; keep that checkout in place and restart OMP after changes. Do not base the OMP wrapper on a disposable Pi-managed cache directory if you plan to remove the Pi package.
+Pi uses its native Git package registration. OMP discovers `~/.omp/agent/extensions/cloud-voice.ts`, a symbolic link directly to this checkout's `omp.ts`. Re-running the installer replaces the old managed forwarding file with this link so standalone OMP can resolve its bundled SDK imports. Keep the checkout in place and restart OMP after changes; do not link to a disposable Pi-managed cache directory.
 
 All selected targets are preflighted before installation, and unrelated extensions are never overwritten. `--omp-dir /exact/agent/root` selects a custom OMP profile. No global OMP settings or keybindings are changed; its native Space handler is disabled only on the extension-owned main TUI editor, including while `/voice off` types ordinary spaces.
 

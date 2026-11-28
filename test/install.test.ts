@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { chmod, mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdtemp, mkdir, readFile, readlink, readdir, rm, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,10 +12,7 @@ import type { Host } from "../scripts/install-host.ts";
 
 const run = promisify(execFile);
 const installer = fileURLToPath(new URL("../scripts/install.ts", import.meta.url));
-const entries = {
-  pi: fileURLToPath(new URL("../index.ts", import.meta.url)),
-  omp: fileURLToPath(new URL("../omp.ts", import.meta.url)),
-};
+const ompEntry = fileURLToPath(new URL("../omp.ts", import.meta.url));
 const packageRoot = fileURLToPath(new URL("../", import.meta.url));
 
 async function isolatedHome(t: TestContext): Promise<string> {
@@ -41,9 +38,19 @@ function target(home: string, host: Host): string {
   return join(home, `.${host}`, "agent", "extensions", "cloud-voice.ts");
 }
 
-function managedEntry(host: Host): string {
-  return `// Managed by pi-voice.\nexport { default } from ${JSON.stringify(entries[host])};\n`;
-}
+test("OMP migrates its legacy wrapper to a direct link without replacing unrelated links", async t => {
+  const home = await isolatedHome(t);
+  const path = target(home, "omp");
+  await mkdir(join(home, ".omp", "agent", "extensions"), { recursive: true });
+  const unrelated = join(home, "unrelated.ts");
+  await symlink(unrelated, path);
+  await assert.rejects(install(home, ["--host", "omp"]), /unrelated extension/);
+  assert.equal(await readlink(path), unrelated);
+  await unlink(path);
+  await writeFile(path, `// Managed by pi-voice.\nexport { default } from ${JSON.stringify(ompEntry)};\n`);
+  await install(home, ["--host", "omp"]);
+  assert.equal(await readlink(path), ompEntry);
+});
 
 test("Pi installation is native and does not change the OMP adapter or settings", async t => {
   const home = await isolatedHome(t);
@@ -63,7 +70,7 @@ test("Pi installation is native and does not change the OMP adapter or settings"
 test("OMP can still prepare its adapter without installing or requiring Pi", async t => {
   const home = await isolatedHome(t);
   const result = await install(home, ["--host", "omp"], { PATH: join(home, "no-binaries") });
-  assert.equal(await readFile(target(home, "omp"), "utf8"), managedEntry("omp"));
+  assert.equal(await readlink(target(home, "omp")), ompEntry);
   await assert.rejects(stat(join(home, ".pi")), { code: "ENOENT" });
   assert.match(result.stdout, /OMP executable not found/);
 });
@@ -84,12 +91,12 @@ test("both hosts use native Pi plus the OMP adapter without duplicate registrati
   await writeFile(ompSettings, '{"stt":{"enabled":true}}\n');
   await writeFile(ompKeys, '{"space":"custom"}\n');
   await install(home, ["--host", "both"]);
-  const before = await stat(target(home, "omp"));
+  const before = await lstat(target(home, "omp"));
   const result = await install(home, ["--host", "both"]);
   assert.deepEqual(await piSources(join(home, ".pi", "agent")), [resolve(packageRoot)]);
   await assert.rejects(stat(target(home, "pi")), { code: "ENOENT" });
-  assert.equal(await readFile(target(home, "omp"), "utf8"), managedEntry("omp"));
-  assert.equal((await stat(target(home, "omp"))).mtimeMs, before.mtimeMs);
+  assert.equal(await readlink(target(home, "omp")), ompEntry);
+  assert.equal((await lstat(target(home, "omp"))).ino, before.ino);
   assert.equal(await readFile(ompSettings, "utf8"), '{"stt":{"enabled":true}}\n');
   assert.equal(await readFile(ompKeys, "utf8"), '{"space":"custom"}\n');
   assert.match(result.stdout, /Restart Pi or run \/reload/);
@@ -179,7 +186,7 @@ test("custom host roots are exact agent roots, not parent profile directories", 
   await install(home, ["--omp-dir", ompRoot, "--host", "both", "--pi-dir", piRoot]);
   assert.deepEqual(await piSources(piRoot), [resolve(packageRoot)]);
   await assert.rejects(stat(join(piRoot, "extensions", "cloud-voice.ts")), { code: "ENOENT" });
-  assert.equal(await readFile(join(ompRoot, "extensions", "cloud-voice.ts"), "utf8"), managedEntry("omp"));
+  assert.equal(await readlink(join(ompRoot, "extensions", "cloud-voice.ts")), ompEntry);
   for (const host of ["pi", "omp"]) await assert.rejects(stat(join(home, `.${host}`)), { code: "ENOENT" });
 });
 
@@ -232,7 +239,7 @@ test("both host key imports preserve provider choice, settings and private permi
   assert.equal((await stat(join(home, "private"))).mode & 0o777, 0o700);
   assert.equal(await readFile(source, "utf8"), labelled);
   assert.deepEqual(await piSources(join(home, ".pi", "agent")), [resolve(packageRoot)]);
-  assert.equal(await readFile(target(home, "omp"), "utf8"), managedEntry("omp"));
+  assert.equal(await readlink(target(home, "omp")), ompEntry);
 });
 
 test("host detection requires executable files on the supplied PATH", async (t) => {

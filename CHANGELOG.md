@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Install OMP voice as a direct symlink and migrate the old managed wrapper so standalone OMP can resolve host SDK imports.
 - Treat silent or clean zero-frame release as a normal completion in Pi and OMP: restore the cursor without a no-input warning, preserve the draft, and continue reporting actual recording and transport failures.
 - Install Pi through its native Git package manager by default, with an explicit native local-development source. Remove only verified legacy wrappers after successful installation; preserve unrelated extensions, settings, resource filters, and credentials.
 - Keep OMP's manual adapter unchanged, ship the complete installer and changelog in package artifacts, and add package discovery/support metadata without enabling npm publication.

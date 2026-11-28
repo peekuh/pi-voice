@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { access, chmod, lstat, mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { access, chmod, lstat, mkdir, mkdtemp, readFile, readlink, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -48,7 +48,7 @@ if (hosts.includes("pi") && !detected.pi) throw new Error("Pi is required for na
 const packageRoot = resolve(fileURLToPath(new URL("../", import.meta.url)));
 type Destination =
   | { host: "pi"; target: string; physicalTarget: string; native: NativePiInstallPlan }
-  | { host: "omp"; target: string; physicalTarget: string; contents: string; exists: boolean };
+  | { host: "omp"; target: string; physicalTarget: string; entry: string; wrapper?: string; linked: boolean };
 const destinations: Destination[] = [];
 for (const host of hosts) {
   const root = resolve(options.get(`--${host}-dir`) ??
@@ -71,9 +71,9 @@ for (const host of hosts) {
     if (error.code === "ENOENT") return undefined;
     throw error;
   });
-  if (existing !== undefined && (!existing.isFile() || await readFile(target, "utf8") !== contents)) {
-    throw new Error(`Refusing to overwrite an unrelated extension: ${target}`);
-  }
+  const linked = existing?.isSymbolicLink() === true && await readlink(target) === entry;
+  const wrapper = existing?.isFile() && await readFile(target, "utf8") === contents ? contents : undefined;
+  if (existing && !linked && !wrapper) throw new Error(`Refusing to overwrite an unrelated extension: ${target}`);
   let directory = dirname(target);
   for (;;) {
     const parent = await lstat(directory).catch((error: NodeJS.ErrnoException) => {
@@ -82,14 +82,13 @@ for (const host of hosts) {
     });
     if (parent !== undefined) {
       // Agent roots may be symlinks, but their resolved destination must be a writable directory.
-      if (!(await stat(directory)).isDirectory()) throw new Error(`Extension parent is not a directory: ${directory}`);
-      if (existing === undefined) await access(directory, constants.W_OK | constants.X_OK);
+      if (!linked) await access(directory, constants.W_OK | constants.X_OK);
       break;
     }
     directory = dirname(directory);
   }
   const physicalTarget = join(await realpath(directory), relative(directory, target));
-  destinations.push({ host, target, physicalTarget, contents, exists: existing !== undefined });
+  destinations.push({ host, target, physicalTarget, entry, wrapper, linked });
 }
 for (let index = 0; index < destinations.length; index++) {
   if (destinations.slice(0, index).some(destination => destination.physicalTarget === destinations[index].physicalTarget)) {
@@ -133,9 +132,25 @@ for (const destination of destinations) {
       ? `Update it with pi update ${destination.native.source}.`
       : "Local development source: update this checkout directly; Pi loads it without copying.");
   } else {
-    if (!destination.exists) {
-      await mkdir(dirname(destination.target), { recursive: true });
-      await writeFile(destination.target, destination.contents, { mode: 0o600, flag: "wx" });
+    if (!destination.linked) {
+      const parent = dirname(destination.target);
+      await mkdir(parent, { recursive: true });
+      if (destination.wrapper === undefined) {
+        await symlink(destination.entry, destination.target);
+      } else {
+        const temporary = await mkdtemp(join(parent, ".pi-voice-"));
+        const link = join(temporary, "entry");
+        try {
+          await symlink(destination.entry, link);
+          if (!(await lstat(destination.target)).isFile() ||
+              await readFile(destination.target, "utf8") !== destination.wrapper) {
+            throw new Error(`OMP extension changed during installation: ${destination.target}`);
+          }
+          await rename(link, destination.target);
+        } finally {
+          await rm(temporary, { recursive: true, force: true });
+        }
+      }
     }
     console.log(`OMP extension installed at ${destination.target}. Restart OMP.`);
   }
