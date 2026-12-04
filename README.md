@@ -4,7 +4,7 @@ Hold-Space dictation for **Pi and OMP**, with **Deepgram realtime streaming** an
 
 Deepgram is the default: microphone PCM is sent continuously over one WebSocket, interim text updates in place, and final results commit without duplication. Release flushes the server's final results. Groq instead uploads completed speech phrases. No local recognition model, LLM cleanup, spoken replies, or automatic submission.
 
-Separate native host adapters share the recording, transcription, held-key detection, configuration, and audio-meter code. OMP uses native provisional-text and cursor APIs; it does not load the Pi-specific fake-cursor/output adapter.
+Pi and OMP share the recording, providers and microphone meter. OMP selects its adapter by the public UI available in the running host; the modern composer does not import the legacy editor.
 
 ## Requirements
 
@@ -66,7 +66,7 @@ npm run install:local -- --host both
 
 Pi uses its native Git package registration. OMP discovers `~/.omp/agent/extensions/cloud-voice.ts`, a symbolic link directly to this checkout's `omp.ts`. Re-running the installer replaces the old managed forwarding file with this link so standalone OMP can resolve its bundled SDK imports. Keep the checkout in place and restart OMP after changes; do not link to a disposable Pi-managed cache directory.
 
-All selected targets are preflighted before installation, and unrelated extensions are never overwritten. `--omp-dir /exact/agent/root` selects a custom OMP profile. No global OMP settings or keybindings are changed; its native Space handler is disabled only on the extension-owned main TUI editor, including while `/voice off` types ordinary spaces.
+The installer does not change global OMP settings. On **OMP 19.4**, if the built-in dictation feature is enabled, turn it off with `omp config set stt.enabled false` and restart OMP: its native Space handler otherwise runs before extensions. Older editor-based OMP versions disable the built-in handler only on the extension-owned editor.
 
 ### Local Pi development
 
@@ -108,11 +108,11 @@ npm run check
 
 Releasing without speaking is a normal no-op: the draft stays unchanged and the cursor returns to its ordinary state without a no-input notification. The same applies to a clean release before the first audio frame. Actual microphone, capture-process, and connection failures are still reported.
 
-Space taps insert immediately. Initial candidate spaces are rolled back once a steady held-key cadence is recognized; only spaces still owned by that gesture can be removed. Detection does not assume that a terminal advertising Kitty support labels repeats or sends releases. Plain repeat bursts, Pi-split sub-millisecond callbacks, and batched spaces are handled. Explicit key-up events end the hold when supplied; otherwise a 250 ms repeat gap does. A late timer after an event-loop stall defers release so queued repeats can drain.
+Pi and older OMP editors insert candidate spaces immediately and roll back only the held run. OMP 19.4 buffers candidate spaces until key-up, the next typed key, or the repeat timeout, so it never has to delete draft text to start recording. Release ends a hold; without key-up events, a 250 ms repeat gap ends it.
 
 **Ctrl+Shift+R** toggles recording without a hold. **Escape** or **Ctrl+C** cancels capture and pending responses, removing only the owned interim hypothesis; finalized text remains. Focus loss, session replacement, and extension shutdown also cancel pending work. Another editing key clears the provisional preview before performing its normal action. Submitting the draft cancels pending transcription so it cannot appear in the next prompt. User edits are never replaced wholesale.
 
-Neither Pi nor OMP adds an automatic voice-status line beneath the session status bar. Use `/voice status` or `/voice doctor` when you want details; recording feedback stays at the cursor.
+Neither host adds a persistent voice footer. In OMP 19.4, the composer owns the caret: a temporary preview above the draft shows interim words and the sound meter during dictation. Only confirmed text is pasted at the native caret. Editing cancels pending results rather than moving them to a different insertion point. Pi and older editor-based OMP versions retain their inline preview.
 
 ### Audio-reactive recording cursor
 
@@ -227,6 +227,16 @@ The package smoke creates a real tarball, checks its shipped runtime/installer/d
 
 ### Live Pi and OMP smoke
 
+For **standalone OMP** (Linux), test the binary itself without model or speech credentials:
+
+```sh
+python3 scripts/smoke-omp-startup.py --omp "$(command -v omp)" --silent-hold
+```
+
+This installs the normal symlink in a disposable profile, opens the TUI, invokes `/voice doctor`, and verifies typed spaces and silent hold/release using a local ffmpeg silence source. On 19.4, `--audio /path/to/jfk.wav --provider deepgram` (or `groq`) opts into a real speech request using your configured key and the public Whisper JFK fixture. The compatibility workflow runs the credential-free check against pinned and latest standalone releases, independently of the development SDK.
+
+The older editor-specific live harness below is for **Pi and pre-composer OMP**:
+
 ```sh
 python scripts/smoke-live.py --host pi --provider both
 python scripts/smoke-live.py --host omp --provider both
@@ -267,7 +277,9 @@ The fitted response reaches full height in roughly 150 ms on the strong step and
 
 ```text
 index.ts             Pi editor and slash-command integration
-omp.ts               Native OMP editor, volatile transcript and cursor adapter
+omp.ts               OMP adapter selection (host capabilities, not version strings)
+src/omp-composer.ts  Public OMP composer hooks and temporary live preview
+src/omp-legacy.ts    Older OMP custom editor, volatile transcript and cursor
 src/omp-cursor.ts    Native OMP mid-draft cursor painting
 src/cursor-style.ts  Host-independent cursor appearance
 src/hold.ts          Space gesture and legacy repeat-gap detection

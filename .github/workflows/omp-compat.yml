@@ -1,0 +1,41 @@
+name: OMP standalone compatibility
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  startup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        release: [v19.0.1, v19.4.1, latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install ffmpeg if absent
+        run: command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y ffmpeg)
+      - name: Download and verify standalone OMP
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ matrix.release }}
+        run: |
+          repo=can1357/oh-my-pi
+          if [[ "$RELEASE" == latest ]]; then
+            RELEASE=$(gh release view --repo "$repo" --json tagName --jq .tagName)
+          fi
+          gh release download "$RELEASE" --repo "$repo" --pattern omp-linux-x64 --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          grep -E ' [ *]omp-linux-x64$' SHA256SUMS.txt | sha256sum --check --strict
+          chmod +x omp-linux-x64
+          ./omp-linux-x64 --version
+      - name: Exercise installed adapter without a local SDK or credentials
+        run: python3 scripts/smoke-omp-startup.py --omp "$RUNNER_TEMP/omp-linux-x64" --silent-hold
